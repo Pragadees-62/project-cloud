@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Service Health Dashboard</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: #0f1117;
+      color: #e0e0e0;
+      min-height: 100vh;
+      padding: 2rem;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 2rem;
+    }
+
+    header h1 {
+      font-size: 1.8rem;
+      font-weight: 600;
+      color: #ffffff;
+    }
+
+    #last-updated {
+      font-size: 0.85rem;
+      color: #888;
+    }
+
+    #refresh-indicator {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #4caf50;
+      margin-right: 6px;
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #1a1d27;
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+    }
+
+    thead tr {
+      background: #22263a;
+      text-transform: uppercase;
+      font-size: 0.75rem;
+      letter-spacing: 0.08em;
+      color: #aaa;
+    }
+
+    th, td {
+      padding: 1rem 1.5rem;
+      text-align: left;
+    }
+
+    tbody tr {
+      border-top: 1px solid #2a2d3e;
+      transition: background 0.2s;
+    }
+
+    tbody tr:hover {
+      background: #20243a;
+    }
+
+    .status-badge {
+      display: inline-block;
+      padding: 0.3rem 0.8rem;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+    }
+
+    .status-UP    { background: #1b4332; color: #4caf50; }
+    .status-DOWN  { background: #4a1010; color: #f44336; }
+    .status-SLOW  { background: #3d2e00; color: #ffc107; }
+    .status-CHECKING { background: #1e2a3a; color: #90caf9; }
+
+    .response-time {
+      font-family: monospace;
+      font-size: 0.9rem;
+    }
+
+    .service-url {
+      font-size: 0.8rem;
+      color: #666;
+    }
+
+    #error-banner {
+      display: none;
+      background: #4a1010;
+      color: #f44336;
+      padding: 0.8rem 1.2rem;
+      border-radius: 8px;
+      margin-bottom: 1.5rem;
+      font-size: 0.9rem;
+    }
+
+    .summary-bar {
+      display: flex;
+      gap: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .summary-card {
+      background: #1a1d27;
+      border-radius: 8px;
+      padding: 0.8rem 1.4rem;
+      font-size: 0.85rem;
+      color: #aaa;
+    }
+
+    .summary-card span {
+      font-size: 1.4rem;
+      font-weight: 700;
+      display: block;
+    }
+
+    .up-count   { color: #4caf50; }
+    .down-count { color: #f44336; }
+    .slow-count { color: #ffc107; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>⚡ Service Health Dashboard</h1>
+    <div id="last-updated">
+      <span id="refresh-indicator"></span>
+      <span id="updated-text">Fetching...</span>
+    </div>
+  </header>
+
+  <div id="error-banner">⚠️ Unable to reach the health API. Retrying...</div>
+
+  <div class="summary-bar">
+    <div class="summary-card"><span class="up-count" id="count-up">–</span>UP</div>
+    <div class="summary-card"><span class="down-count" id="count-down">–</span>DOWN</div>
+    <div class="summary-card"><span class="slow-count" id="count-slow">–</span>SLOW</div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Service</th>
+        <th>Status</th>
+        <th>Response Time</th>
+      </tr>
+    </thead>
+    <tbody id="service-table-body">
+      <tr>
+        <td colspan="3" style="text-align:center; color:#555; padding: 2rem;">
+          Loading services...
+        </td>
+      </tr>
+    </tbody>
+  </table>
+
+  <script>
+    const REFRESH_INTERVAL_MS = 5000;
+
+    async function fetchHealth() {
+      try {
+        const res = await fetch("/health");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        renderTable(data.services);
+        updateMeta(data.timestamp);
+        document.getElementById("error-banner").style.display = "none";
+      } catch (err) {
+        console.error("Failed to fetch health data:", err);
+        document.getElementById("error-banner").style.display = "block";
+      }
+    }
+
+    function renderTable(services) {
+      const tbody = document.getElementById("service-table-body");
+      let up = 0, down = 0, slow = 0;
+
+      tbody.innerHTML = services.map((svc) => {
+        if (svc.status === "UP")   up++;
+        if (svc.status === "DOWN") down++;
+        if (svc.status === "SLOW") slow++;
+
+        return `
+          <tr>
+            <td>
+              <div>${escapeHtml(svc.name)}</div>
+              <div class="service-url">${escapeHtml(svc.url)}</div>
+            </td>
+            <td>
+              <span class="status-badge status-${svc.status}">${svc.status}</span>
+            </td>
+            <td class="response-time">
+              ${svc.status === "DOWN" ? "—" : `${svc.responseTime} ms`}
+            </td>
+          </tr>
+        `;
+      }).join("");
+
+      document.getElementById("count-up").textContent   = up;
+      document.getElementById("count-down").textContent = down;
+      document.getElementById("count-slow").textContent = slow;
+    }
+
+    function updateMeta(timestamp) {
+      const d = new Date(timestamp);
+      document.getElementById("updated-text").textContent =
+        `Last updated: ${d.toLocaleTimeString()}`;
+    }
+
+    // Sanitize output to prevent XSS
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    // Initial fetch + auto-refresh
+    fetchHealth();
+    setInterval(fetchHealth, REFRESH_INTERVAL_MS);
+  </script>
+</body>
+</html>
