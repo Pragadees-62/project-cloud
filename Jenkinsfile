@@ -75,7 +75,7 @@ pipeline {
         }
         always {
             // Clean up local Docker images to save disk space
-            sh "docker rmi ${FULL_IMAGE} || true"
+            sh "docker rmi ${FULL_IMAGE} || exit 0"
         }
     }
 }
